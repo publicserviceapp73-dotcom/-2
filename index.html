@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WhatsApp Clone</title>
+    
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#075E54">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    
+    <style>
+        :root { --wa-green: #075E54; --wa-light-green: #25D366; --wa-bg: #E5DDD5; --wa-chat-bg: #DCF8C6; }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--wa-bg); height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+
+        /* Login */
+        #login-screen { position: fixed; inset: 0; background: var(--wa-green); display: flex; align-items: center; justify-content: center; z-index: 1000; }
+        .login-box { background: white; padding: 30px; border-radius: 15px; text-align: center; width: 85%; max-width: 350px; }
+        .login-box input { width: 100%; padding: 12px; margin: 15px 0; border: 1px solid #ddd; border-radius: 8px; }
+
+        /* Header & Online List */
+        .header { background: var(--wa-green); color: white; padding: 15px; display: flex; justify-content: space-between; align-items: center; }
+        #online-list { background: #fff; padding: 10px; display: flex; gap: 12px; overflow-x: auto; border-bottom: 1px solid #ddd; min-height: 80px; }
+        .user-card { display: flex; flex-direction: column; align-items: center; min-width: 65px; position: relative; }
+        .avatar { width: 45px; height: 45px; background: #075E54; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: white; font-weight: bold; border: 2px solid var(--wa-light-green); }
+        .call-icon-sm { position: absolute; bottom: 20px; right: 5px; background: #25D366; color: white; border-radius: 50%; width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; font-size: 12px; cursor: pointer; border: 2px solid white; }
+
+        /* Chat Area */
+        #chat-box { flex: 1; overflow-y: auto; padding: 15px; display: flex; flex-direction: column; gap: 8px; background-image: url('https://user-images.githubusercontent.com/15075759/28719144-86dc0f70-73b1-11e7-911d-60d70fcded21.png'); }
+        .msg { max-width: 80%; padding: 8px 12px; border-radius: 12px; font-size: 15px; box-shadow: 0 1px 2px rgba(0,0,0,0.1); }
+        .sent { align-self: flex-end; background: var(--wa-chat-bg); border-top-right-radius: 2px; }
+        .received { align-self: flex-start; background: white; border-top-left-radius: 2px; }
+        .chat-img { max-width: 100%; border-radius: 8px; margin-top: 5px; }
+
+        /* Footer */
+        .footer { padding: 10px; display: flex; gap: 10px; align-items: center; background: #f0f0f0; }
+        .input-area { background: white; flex: 1; border-radius: 25px; display: flex; align-items: center; padding: 5px 15px; }
+        #msgInput { flex: 1; border: none; outline: none; padding: 10px; }
+        .send-btn { background: var(--wa-green); color: white; width: 45px; height: 45px; border-radius: 50%; border: none; font-size: 20px; cursor: pointer; }
+
+        /* Calling Screen */
+        #call-modal { display: none; position: fixed; inset: 0; background: rgba(7, 94, 84, 0.98); color: white; flex-direction: column; align-items: center; justify-content: center; z-index: 2000; }
+        .pulse { width: 100px; height: 100px; background: rgba(255,255,255,0.2); border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 40px; animation: pulse-anim 1.5s infinite; }
+        @keyframes pulse-anim { 0% { transform: scale(1); } 50% { transform: scale(1.1); } 100% { transform: scale(1); } }
+    </style>
+</head>
+<body>
+
+<div id="login-screen">
+    <div class="login-box">
+        <h2 style="color:var(--wa-green)">WhatsApp Clone</h2>
+        <input type="text" id="userName" placeholder="আপনার নাম লিখুন...">
+        <button class="send-btn" style="width:100%; border-radius:8px" onclick="joinChat()">Start Chat</button>
+    </div>
+</div>
+
+<div id="main-ui" style="display:none; flex-direction:column; height:100vh;">
+    <div class="header">
+        <h3>WhatsApp</h3>
+        <span id="myNameDisp" style="font-size:12px"></span>
+    </div>
+    <div id="online-list"></div>
+    <div id="chat-box"></div>
+    <div class="footer">
+        <div class="input-area">
+            <label for="fileInput" style="cursor:pointer; font-size:20px; margin-right:10px">📎</label>
+            <input type="file" id="fileInput" accept="image/*" style="display:none" onchange="sendPhoto(this)">
+            <input type="text" id="msgInput" placeholder="Message" autocomplete="off">
+        </div>
+        <button class="send-btn" onclick="sendMsg()">➤</button>
+    </div>
+</div>
+
+<div id="call-modal">
+    <div class="pulse">📞</div>
+    <h2 id="call-status">Calling...</h2>
+    <p id="call-target"></p>
+    <button onclick="endCall()" style="margin-top:40px; background:#ff3b30; color:white; border:none; padding:15px 40px; border-radius:30px">End Call</button>
+</div>
+
+<audio id="remoteAudio" autoplay></audio>
+
+<script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+    import { getDatabase, ref, push, onChildAdded, onValue, onDisconnect, set } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
+
+    // PWA Registration
+    if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('sw.js');
+    }
+
+    const firebaseConfig = {
+        apiKey: "AIzaSyATxne5IejhbvXQ4nRAI_ggfR1LzSrx1Fo",
+        authDomain: "sasta-bazaar-5a1f6.firebaseapp.com",
+        databaseURL: "https://sasta-bazaar-5a1f6-default-rtdb.firebaseio.com",
+        projectId: "sasta-bazaar-5a1f6",
+        storageBucket: "sasta-bazaar-5a1f6.firebasestorage.app",
+        messagingSenderId: "109171472455",
+        appId: "1:109171472455:web:e1a20952f4bcb56e0a5962"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+    let myName, myPeer, currentCall;
+
+    window.joinChat = () => {
+        myName = document.getElementById('userName').value.trim();
+        if(!myName) return alert("নাম দিন");
+
+        document.getElementById('login-screen').style.display = 'none';
+        document.getElementById('main-ui').style.display = 'flex';
+        document.getElementById('myNameDisp').innerText = "Logged in as: " + myName;
+
+        myPeer = new Peer(myName, { config: {'iceServers': [{ url: 'stun:stun.l.google.com:19302' }]} });
+
+        myPeer.on('call', call => {
+            if(confirm(call.peer + " is calling... Answer?")) {
+                showCallUI(call.peer, "In Call");
+                navigator.mediaDevices.getUserMedia({audio:true}).then(s => {
+                    call.answer(s);
+                    currentCall = call;
+                    call.on('stream', rs => document.getElementById('remoteAudio').srcObject = rs);
+                });
+            }
+        });
+
+        const pRef = ref(db, 'online_users/' + myName);
+        set(pRef, {status: "online"});
+        onDisconnect(pRef).remove();
+
+        listenData();
+    };
+
+    window.makeCall = (id) => {
+        showCallUI(id, "Calling...");
+        navigator.mediaDevices.getUserMedia({audio:true}).then(s => {
+            const call = myPeer.call(id, s);
+            currentCall = call;
+            call.on('stream', rs => {
+                document.getElementById('remoteAudio').srcObject = rs;
+                document.getElementById('call-status').innerText = "In Call";
+            });
+        });
+    };
+
+    window.endCall = () => { if(currentCall) currentCall.close(); location.reload(); };
+
+    function showCallUI(name, status) {
+        document.getElementById('call-modal').style.display = 'flex';
+        document.getElementById('call-target').innerText = name;
+        document.getElementById('call-status').innerText = status;
+    }
+
+    window.sendMsg = () => {
+        const i = document.getElementById('msgInput');
+        if(i.value) { push(ref(db, "chats"), {n: myName, t: "txt", c: i.value}); i.value = ""; }
+    };
+
+    window.sendPhoto = (el) => {
+        const r = new FileReader();
+        r.onload = (e) => push(ref(db, "chats"), {n: myName, t: "img", c: e.target.result});
+        r.readAsDataURL(el.files[0]);
+    };
+
+    function listenData() {
+        onChildAdded(ref(db, "chats"), s => {
+            const m = s.val();
+            const d = document.createElement('div');
+            d.className = `msg ${m.n === myName ? 'sent' : 'received'}`;
+            d.innerHTML = `<small style="color:green;font-weight:bold">${m.n}</small><br>` + 
+                          (m.t === "img" ? `<img src="${m.c}" class="chat-img" onclick="window.open(this.src)">` : m.c);
+            document.getElementById('chat-box').appendChild(d);
+            document.getElementById('chat-box').scrollTop = 99999;
+        });
+
+        onValue(ref(db, 'online_users'), s => {
+            const list = document.getElementById('online-list');
+            list.innerHTML = "";
+            s.forEach(c => {
+                if(c.key !== myName) {
+                    const el = document.createElement('div');
+                    el.className = 'user-card';
+                    el.innerHTML = `<div class="avatar">${c.key[0]}</div><div class="call-icon-sm" onclick="makeCall('${c.key}')">📞</div><div style="font-size:10px">${c.key}</div>`;
+                    list.appendChild(el);
+                }
+            });
+        });
+    }
+</script>
+</body>
+</html>
